@@ -3,6 +3,7 @@ const CFG = require('../config');
 const { AppError } = require('../errors');
 const { generateCode, normalizeCode } = require('../codes');
 const { getOrCreateProfile } = require('./profile');
+const { reserveOnlineGame, releaseOnlineGame } = require('./quota');
 
 // ------------------------------------------------------------------ outils
 
@@ -135,31 +136,235 @@ async function setReady(ctx, data) {
 }
 
 /** L'hôte lance la partie : le serveur tire la graine et fixe l'instant du GO (horloge serveur unique pour tous). */
+/**
+ * L'hôte lance la partie.
+ *
+ * Le verrou startLock évite que deux appels concurrents réservent ou
+ * libèrent les quotas de la même room de manière incohérente.
+ *
+ * Si une fonction s'interrompt brutalement, le verrou expire après
+ * START_LOCK_TTL_MS. Une nouvelle tentative peut alors reprendre.
+ */
+const START_LOCK_TTL_MS = 30_000;
+
 async function startGame(ctx, data) {
   const code = normalizeCode(data.code);
-  if (!code) throw new AppError('invalid-argument', 'Code invalide.', 'CODE_INVALID');
+
+  if (!code) {
+    throw new AppError('invalid-argument', 'Code invalide.', 'CODE_INVALID');
+  }
+
   const now = ctx.now();
-  const seed = ctx.randomSeed();
-  let failure = null; let startAt = null;
-  await ctx.db.transaction(`rooms/${code}`, (cur) => {
+  const lockId = `${ctx.uid}_${now}_${ctx.randomSeed()}`;
+
+  // 1. Verrouiller le démarrage et vérifier les conditions du lobby.
+  let failure = null;
+  let playerUids = [];
+
+  const lockResult = await ctx.db.transaction(`rooms/${code}`, (cur) => {
     failure = null;
-    if (cur === null) { failure = ['not-found', 'Partie introuvable.', 'ROOM_NOT_FOUND']; return null; }
-    if (cur.hostUid !== ctx.uid) { failure = ['permission-denied', "Seul l'hôte peut lancer la partie.", 'NOT_HOST']; return cur; }
-    if (cur.status !== 'LOBBY') { failure = ['failed-precondition', 'La partie a déjà commencé.', 'ROOM_STARTED']; return cur; }
-    const list = playersSorted(cur);
-    if (list.length < CFG.MIN_PLAYERS_TO_START) { failure = ['failed-precondition', 'Il faut au moins 2 joueurs.', 'NEED_TWO_PLAYERS']; return cur; }
-    if (list.some((p) => p.uid !== cur.hostUid && !p.ready)) { failure = ['failed-precondition', 'Tous les joueurs doivent être prêts.', 'NOT_ALL_READY']; return cur; }
-    list.forEach((p, i) => { cur.players[p.uid].playerIndex = i; });
-    cur.status = 'PLAYING';
-    cur.seed = seed;
-    cur.startAt = now + CFG.LOBBY_COUNTDOWN_MS;
-    cur.rulesVersion = CFG.RULES_VERSION;
+    playerUids = [];
+
+    if (cur === null) {
+      failure = ['not-found', 'Partie introuvable.', 'ROOM_NOT_FOUND'];
+      return null;
+    }
+
+    if (cur.hostUid !== ctx.uid) {
+      failure = [
+        'permission-denied',
+        "Seul l'hôte peut lancer la partie.",
+        'NOT_HOST',
+      ];
+      return cur;
+    }
+
+    if (cur.status !== 'LOBBY') {
+      failure = [
+        'failed-precondition',
+        'La partie a déjà commencé.',
+        'ROOM_STARTED',
+      ];
+      return cur;
+    }
+
+    if (
+      cur.startLock &&
+      now - cur.startLock.at < START_LOCK_TTL_MS
+    ) {
+      failure = [
+        'failed-precondition',
+        'Le lancement de la partie est déjà en cours.',
+        'START_IN_PROGRESS',
+      ];
+      return cur;
+    }
+
+    const players = playersSorted(cur);
+
+    if (players.length < CFG.MIN_PLAYERS_TO_START) {
+      failure = [
+        'failed-precondition',
+        'Il faut au moins 2 joueurs.',
+        'NEED_TWO_PLAYERS',
+      ];
+      return cur;
+    }
+
+    if (players.some((p) => p.uid !== cur.hostUid && !p.ready)) {
+      failure = [
+        'failed-precondition',
+        'Tous les joueurs doivent être prêts.',
+        'NOT_ALL_READY',
+      ];
+      return cur;
+    }
+
+    playerUids = players.map((p) => p.uid);
+
+    cur.startLock = {
+      id: lockId,
+      at: now,
+      uid: ctx.uid,
+    };
+
     cur.updatedAt = now;
-    startAt = cur.startAt;
+
     return cur;
   });
-  if (failure) throw new AppError(failure[0], failure[1], failure[2]);
-  return { startAt };
+
+  if (failure) {
+    throw new AppError(failure[0], failure[1], failure[2]);
+  }
+
+  if (!lockResult.committed || !playerUids.length) {
+    throw new AppError(
+      'failed-precondition',
+      'Impossible de verrouiller le démarrage.',
+      'START_LOCK_FAILED'
+    );
+  }
+
+  // 2. Réserver une partie pour chaque joueur.
+  // Seules les réservations créées par cet appel seront libérées en cas d'échec.
+  const reservations = [];
+
+  try {
+    for (const uid of playerUids) {
+      const reservation = await reserveOnlineGame(ctx, uid, code);
+
+      reservations.push({
+        uid,
+        created: reservation.created,
+        day: reservation.day,
+      });
+    }
+
+    // 3. Passer la room à PLAYING uniquement si le verrou nous appartient.
+    const seed = ctx.randomSeed();
+    const startAt = now + CFG.LOBBY_COUNTDOWN_MS;
+
+    failure = null;
+    let committedStartAt = null;
+
+    const startResult = await ctx.db.transaction(`rooms/${code}`, (cur) => {
+      failure = null;
+
+      if (cur === null) {
+        failure = ['not-found', 'Partie introuvable.', 'ROOM_NOT_FOUND'];
+        return null;
+      }
+
+      if (cur.status !== 'LOBBY') {
+        failure = [
+          'failed-precondition',
+          'La partie a déjà commencé.',
+          'ROOM_STARTED',
+        ];
+        return cur;
+      }
+
+      if (!cur.startLock || cur.startLock.id !== lockId) {
+        failure = [
+          'failed-precondition',
+          'Le verrou de démarrage a expiré.',
+          'START_LOCK_EXPIRED',
+        ];
+        return cur;
+      }
+
+      // Vérification finale : aucun joueur n'a quitté le lobby entre-temps.
+      const currentPlayers = playersSorted(cur);
+
+      if (
+        currentPlayers.length !== playerUids.length ||
+        currentPlayers.some((p) => !playerUids.includes(p.uid))
+      ) {
+        failure = [
+          'failed-precondition',
+          'La liste des joueurs a changé. Relancez la partie.',
+          'ROOM_PLAYERS_CHANGED',
+        ];
+        return cur;
+      }
+
+      currentPlayers.forEach((player, index) => {
+        cur.players[player.uid].playerIndex = index;
+      });
+
+      cur.status = 'PLAYING';
+      cur.seed = seed;
+      cur.startAt = startAt;
+      cur.rulesVersion = CFG.RULES_VERSION;
+      cur.updatedAt = now;
+
+      delete cur.startLock;
+
+      committedStartAt = startAt;
+
+      return cur;
+    });
+
+    if (failure) {
+      throw new AppError(failure[0], failure[1], failure[2]);
+    }
+
+    if (!startResult.committed) {
+      throw new AppError(
+        'failed-precondition',
+        'Le démarrage de la partie a échoué.',
+        'START_FAILED'
+      );
+    }
+
+    return { startAt: committedStartAt };
+  } catch (error) {
+    // 4. En cas d'échec, libérer uniquement les réservations créées ici.
+    for (const reservation of reservations) {
+      if (reservation.created) {
+        await releaseOnlineGame(
+          ctx,
+          reservation.uid,
+          code,
+          reservation.day
+        );
+      }
+    }
+
+    // Retirer le verrou uniquement s'il appartient encore à cet appel.
+    await ctx.db.transaction(`rooms/${code}`, (cur) => {
+      if (!cur || !cur.startLock || cur.startLock.id !== lockId) {
+        return cur;
+      }
+
+      delete cur.startLock;
+      cur.updatedAt = ctx.now();
+
+      return cur;
+    });
+
+    throw error;
+  }
 }
 
 module.exports = {

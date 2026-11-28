@@ -12,6 +12,7 @@ module.exports = Object.freeze({
   LOBBY_COUNTDOWN_MS: 5000,
   MATCH_COUNTDOWN_MS: 7000,                             // matchmaking : laisse le temps aux clients de charger
   JOIN_RATE_LIMIT: { max: 10, windowMs: 60_000 },       // anti brute-force sur les codes
+  ONLINE_GAMES_PER_DAY: 10,                     // limite le nombre de parties en ligne par jour pour un même joueur   
 
   // Manche
   ROUND_TIMEOUT_MS: 4 * 60_000,

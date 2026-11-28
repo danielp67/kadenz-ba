@@ -36,9 +36,9 @@ Module._load = function (request, ...rest) { return fakes[request] || origLoad.c
 const api = require('../index.js');
 Module._load = origLoad;
 
-test('les 12 fonctions appelables et le ménage planifié sont exportés', () => {
+test('les 14 fonctions appelables et le ménage planifié sont exportés', () => {
   const names = ['ensureProfile', 'createRoom', 'joinRoom', 'leaveRoom', 'setReady', 'startGame',
-    'quickMatch', 'cancelQuickMatch', 'sendAttack', 'reportFinish', 'finalizeRound', 'deleteAccount', 'cleanup'];
+    'quickMatch', 'cancelQuickMatch', 'sendAttack', 'reportFinish', 'finalizeRound', 'deleteAccount', 'cleanup','getOnlineQuota'];
   for (const n of names) assert.equal(typeof api[n], 'function', n);
   assert.equal(Object.keys(api).length, names.length);
 });
@@ -81,6 +81,18 @@ test("une erreur inattendue ne fuit jamais ses détails au client", async () => 
     await assert.rejects(() => api.ensureProfile({ auth: { uid: 'boom' }, data: {} }),
       (e) => e.code === 'internal' && !/secret/.test(e.message));
   } finally { mem.get = origGet; }
+});
+
+test('getOnlineQuota : retourne le quota du joueur connecté', async () => {
+  const result = await api.getOnlineQuota({
+    auth: { uid: 'quota-test' },
+    data: {},
+  });
+
+  assert.equal(result.limit, 10);
+  assert.equal(result.used, 0);
+  assert.equal(result.remaining, 10);
+  assert.ok(result.resetAt > Date.now());
 });
 
 test("le ménage s'exécute sans erreur", async () => {

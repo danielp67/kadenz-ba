@@ -3,6 +3,12 @@ const CFG = require('../config');
 const { getOrCreateProfile } = require('./profile');
 const { leaveCurrentRoom, createRoomWithFreeCode } = require('./rooms');
 const P = require('../progress');
+const {
+  getOnlineQuota,
+  reserveOnlineGame,
+  releaseOnlineGame,
+} = require('./quota');
+const { AppError } = require('../errors');
 
 const windowFor = (entry, now) =>
   Math.min(CFG.MM.MAX_WINDOW, CFG.MM.BASE_WINDOW + CFG.MM.GROWTH_PER_SEC * ((now - entry.queuedAt) / 1000));
@@ -55,6 +61,15 @@ async function createMatchRoom(ctx, group) {
 async function quickMatch(ctx) {
   const uid = ctx.uid;
   const now = ctx.now();
+  const quota = await getOnlineQuota(ctx);
+
+  if (quota.remaining <= 0) {
+    throw new AppError(
+      'resource-exhausted',
+      'Limite quotidienne atteinte. Revenez demain !',
+      'DAILY_LIMIT_REACHED'
+    );
+  }
   const profile = P.applySeason(await getOrCreateProfile(ctx), P.seasonId(now));
 
   // 1) Un autre appel nous a peut-être déjà placés dans une partie
@@ -81,6 +96,22 @@ async function quickMatch(ctx) {
 
   if (group) {
     const code = await createMatchRoom(ctx, group);
+    const reserved = [];
+
+    try {
+      for (const player of group) {
+        const result = await reserveOnlineGame(ctx, player.uid, code);
+        reserved.push({ uid: player.uid, day: result.day });
+      }
+    } catch (error) {
+      await ctx.db.remove(`rooms/${code}`);
+
+      for (const item of reserved) {
+        await releaseOnlineGame(ctx, item.uid, code, item.day);
+      }
+
+      throw error;
+    }
     for (const e of group) {
       await ctx.db.set(`matchmaking/matches/${e.uid}`, { code, at: now });
       await ctx.db.set(`users/${e.uid}/currentRoom`, code);

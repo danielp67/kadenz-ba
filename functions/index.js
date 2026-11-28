@@ -22,6 +22,7 @@ const matchmaking = require('./src/handlers/matchmaking');
 const rounds = require('./src/handlers/rounds');
 const { cleanupRooms } = require('./src/handlers/cleanup');
 const { deleteAccount } = require('./src/handlers/account');
+const quota = require('./src/handlers/quota');
 
 const db = adminDb(admin.database());
 
@@ -73,6 +74,7 @@ exports.sendAttack       = callable(rounds.sendAttack);
 exports.reportFinish     = callable(rounds.reportFinish, { timeoutSeconds: 30 });   // attend la fenêtre de grâce avant de publier le classement
 exports.finalizeRound    = callable(rounds.finalizeRound, { timeoutSeconds: 30 });
 exports.deleteAccount    = callable(deleteAccount);
+exports.getOnlineQuota = callable(quota.getOnlineQuota);
 
 // ---- Ménage planifié (nécessite le forfait Blaze : Cloud Scheduler) -------------------------
 exports.cleanup = onSchedule(
