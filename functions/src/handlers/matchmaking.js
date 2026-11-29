@@ -79,11 +79,19 @@ async function quickMatch(ctx) {
   await leaveCurrentRoom(ctx, uid, null);
 
   // 2) On entre (ou on reste) dans la file et on tente de former un groupe, de façon atomique
-  let group = null;
-  const res = await ctx.db.transaction('matchmaking/queue', (cur) => {
+    let group = null;
+    let searchTimedOut = false;
+    const res = await ctx.db.transaction('matchmaking/queue', (cur) => {
     group = null;
     const queue = { ...(cur || {}) };
     const prev = queue[uid];
+
+    if (prev && now - prev.queuedAt >= CFG.MM.SEARCH_TIMEOUT_MS) {
+      delete queue[uid];
+      searchTimedOut = true;
+      return Object.keys(queue).length ? queue : null;
+    }
+
     queue[uid] = { name: profile.name, rating: profile.rating, rd: profile.rd, queuedAt: prev ? prev.queuedAt : now, lastPing: now };
     for (const [id, e] of Object.entries(queue)) if (now - e.lastPing > CFG.MM.ALIVE_MS) delete queue[id];
     const found = findGroup(queue, now);
@@ -94,6 +102,9 @@ async function quickMatch(ctx) {
     return Object.keys(queue).length ? queue : null;
   });
 
+    if (searchTimedOut) {
+    return { status: 'TIMEOUT' };
+  }
   if (group) {
     const code = await createMatchRoom(ctx, group);
     const reserved = [];

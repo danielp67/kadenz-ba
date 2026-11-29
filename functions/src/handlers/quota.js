@@ -175,6 +175,39 @@ async function releaseOnlineGame(ctx, uid, roomId, day) {
   });
 }
 
+/**
+ * Supprime les anciennes données de quotas quotidiens.
+ * Conserve uniquement la journée UTC en cours.
+ */
+async function cleanupOnlineQuota(ctx) {
+  const cutoff = new Date(ctx.now() - 2 * 24 * 60 * 60 * 1000)
+  .toISOString()
+  .slice(0, 10);
+  const users = await ctx.db.get('users') || {};
+
+  const updates = {};
+  let deleted = 0;
+
+  for (const [uid, user] of Object.entries(users)) {
+    const quotas = user.onlineQuota;
+
+    if (!quotas || typeof quotas !== 'object') continue;
+
+    for (const day of Object.keys(quotas)) {
+      if (day < cutoff) {
+          updates[`users/${uid}/onlineQuota/${day}`] = null;
+        deleted++;
+      }
+    }
+  }
+
+  if (deleted > 0) {
+    await ctx.db.update('', updates);
+  }
+
+  return { deleted, today };
+}
+
 module.exports = {
   getUtcDay,
   getNextUtcMidnight,
@@ -182,4 +215,5 @@ module.exports = {
   getOnlineQuota,
   reserveOnlineGame,
   releaseOnlineGame,
+  cleanupOnlineQuota
 };

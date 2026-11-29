@@ -23,6 +23,7 @@ const rounds = require('./src/handlers/rounds');
 const { cleanupRooms } = require('./src/handlers/cleanup');
 const { deleteAccount } = require('./src/handlers/account');
 const quota = require('./src/handlers/quota');
+const { cleanupOnlineQuota } = quota;
 const appUpdate = require('./src/handlers/appUpdate');
 const db = adminDb(admin.database());
 
@@ -80,9 +81,22 @@ exports.getUpdateInfo = callable(async (ctx, data) => {
 });
 // ---- Ménage planifié (nécessite le forfait Blaze : Cloud Scheduler) -------------------------
 exports.cleanup = onSchedule(
-  { schedule: 'every 5 minutes', region: CFG.REGION, timeZone: 'Europe/Paris' },
+  { schedule: 'every 15 minutes', region: CFG.REGION, timeZone: 'Europe/Paris' },
   async () => {
     const stats = await cleanupRooms(makeCtx('system'));
     logger.info('Ménage terminé', stats);
+  },
+);
+
+// Nettoyage quotidien des anciens quotas en ligne
+exports.cleanupOnlineQuota = onSchedule(
+  {
+    schedule: 'every day 00:15',
+    region: CFG.REGION,
+    timeZone: 'Europe/Paris',
+  },
+  async () => {
+    const stats = await cleanupOnlineQuota(makeCtx('system'));
+    logger.info('Nettoyage onlineQuota terminé', stats);
   },
 );

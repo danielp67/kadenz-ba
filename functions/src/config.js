@@ -33,10 +33,11 @@ module.exports = Object.freeze({
     BASE_WINDOW: 100,
     GROWTH_PER_SEC: 10,
     MAX_WINDOW: 600,
-    FILL_WAIT_MS: 25_000,         // au bout de ~25 s on lance avec 2-3 joueurs plutôt que d'attendre un 4e (jamais de bot en classé)
+    FILL_WAIT_MS: 20_000,         // au bout de ~25 s on lance avec 2-3 joueurs plutôt que d'attendre un 4e (jamais de bot en classé)
     ALIVE_MS: 12_000,             // un joueur qui ne "ping" plus est retiré de la file
     MAX_GROUP: 4,
     ASSIGN_TTL_MS: 30_000,
+    SEARCH_TIMEOUT_MS: 90_000,
   }),
 
   // Classement Glicko-2
