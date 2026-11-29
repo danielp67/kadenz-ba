@@ -62,8 +62,34 @@ function publicProfile(uid, p) {
   return {
     uid, name: p.name, level: levelFromXp(p.xp), xp: p.xp, coins: p.coins,
     rating: Math.round(p.rating), league: leagueFromRating(p.rating),
-    games: p.games || 0, wins: p.wins || 0, season: p.seasonId,
+    games: p.games || 0, wins: p.wins || 0, season: p.seasonId, seasonEndsAt: seasonEndsAt(p.seasonId),
   };
 }
 
-module.exports = { levelFromXp, leagueFromRating, seasonId, rewardsFor, sanitizeName, defaultName, applySeason, newProfile, publicProfile };
+function seasonInfo(now) {
+  const duration = CFG.SEASON_DAYS * 86_400_000;
+  const index = Math.max(
+    0,
+    Math.floor((now - CFG.SEASON_EPOCH_MS) / duration)
+  );
+
+  const startAt = CFG.SEASON_EPOCH_MS + index * duration;
+  const endAt = startAt + duration;
+
+  return {
+    id: `S${index + 1}`,
+    startAt,
+    endAt,
+    daysRemaining: Math.max(0, Math.ceil((endAt - now) / 86_400_000)),
+  };
+}
+
+function seasonEndsAt(season) {
+  const index = Number(String(season).replace("S", ""));
+  if (!Number.isInteger(index) || index < 1) return null;
+
+  return CFG.SEASON_EPOCH_MS
+    + index * CFG.SEASON_DAYS * 86_400_000;
+}
+
+module.exports = { levelFromXp, leagueFromRating, seasonId, rewardsFor, sanitizeName, defaultName, applySeason, newProfile, publicProfile, seasonInfo, seasonEndsAt };

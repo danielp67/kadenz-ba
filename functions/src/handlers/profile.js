@@ -26,7 +26,14 @@ async function ensureProfile(ctx, data) {
     const board = await ctx.db.get(`leaderboard/${P.seasonId(ctx.now())}/${ctx.uid}`);
     if (board) await ctx.db.update(`leaderboard/${P.seasonId(ctx.now())}/${ctx.uid}`, { name });
   }
-  return P.publicProfile(ctx.uid, P.applySeason(p, P.seasonId(ctx.now())));
+  const now = ctx.now();
+  const currentSeason = P.seasonInfo(now);
+
+  return {
+    ...P.publicProfile(ctx.uid, P.applySeason(p, currentSeason.id)),
+    seasonEndsAt: currentSeason.endAt,
+    seasonDaysRemaining: currentSeason.daysRemaining
+  };
 }
 
 module.exports = { getOrCreateProfile, ensureProfile };

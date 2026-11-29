@@ -23,7 +23,7 @@ const rounds = require('./src/handlers/rounds');
 const { cleanupRooms } = require('./src/handlers/cleanup');
 const { deleteAccount } = require('./src/handlers/account');
 const quota = require('./src/handlers/quota');
-
+const appUpdate = require('./src/handlers/appUpdate');
 const db = adminDb(admin.database());
 
 // App Check : à activer une fois l'app enregistrée (voir README) -> firebase functions:config ou variable d'environnement
@@ -75,7 +75,7 @@ exports.reportFinish     = callable(rounds.reportFinish, { timeoutSeconds: 30 })
 exports.finalizeRound    = callable(rounds.finalizeRound, { timeoutSeconds: 30 });
 exports.deleteAccount    = callable(deleteAccount);
 exports.getOnlineQuota = callable(quota.getOnlineQuota);
-
+exports.getUpdateInfo = callable(appUpdate.getUpdateInfo);
 // ---- Ménage planifié (nécessite le forfait Blaze : Cloud Scheduler) -------------------------
 exports.cleanup = onSchedule(
   { schedule: 'every 5 minutes', region: CFG.REGION, timeZone: 'Europe/Paris' },
