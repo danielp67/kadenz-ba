@@ -75,7 +75,9 @@ exports.reportFinish     = callable(rounds.reportFinish, { timeoutSeconds: 30 })
 exports.finalizeRound    = callable(rounds.finalizeRound, { timeoutSeconds: 30 });
 exports.deleteAccount    = callable(deleteAccount);
 exports.getOnlineQuota = callable(quota.getOnlineQuota);
-exports.getUpdateInfo = callable(appUpdate.getUpdateInfo);
+exports.getUpdateInfo = callable(async (ctx, data) => {
+  return appUpdate.getUpdateInfo(ctx, data.versionCode);
+});
 // ---- Ménage planifié (nécessite le forfait Blaze : Cloud Scheduler) -------------------------
 exports.cleanup = onSchedule(
   { schedule: 'every 5 minutes', region: CFG.REGION, timeZone: 'Europe/Paris' },
