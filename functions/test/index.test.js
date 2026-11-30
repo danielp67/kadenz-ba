@@ -29,6 +29,7 @@ const fakes = {
     onCall: (opts, fn) => { fn.opts = opts; return fn; },
   },
   'firebase-functions/v2/scheduler': { onSchedule: (opts, fn) => { fn.opts = opts; return fn; } },
+  'firebase-functions/v2/database': { onValueCreated: (opts, fn) => { fn.opts = opts; return fn; } },
   'firebase-functions/logger': { error() {}, info() {}, warn() {} },
 };
 const origLoad = Module._load;
@@ -38,7 +39,7 @@ Module._load = origLoad;
 
 test('les fonctions appelables et les tâches planifiées sont exportées', () => {
   const names = ['ensureProfile', 'createRoom', 'joinRoom', 'leaveRoom', 'setReady', 'startGame',
-    'quickMatch', 'cancelQuickMatch', 'sendAttack', 'reportFinish', 'finalizeRound', 'deleteAccount', 'cleanup', 'getOnlineQuota', 'getUpdateInfo', 'cleanupOnlineQuota'];
+    'quickMatch', 'cancelQuickMatch', 'sendAttack', 'reportFinish', 'finalizeRound', 'deleteAccount', 'cleanup', 'getOnlineQuota', 'getUpdateInfo', 'cleanupOnlineQuota', 'runJohnBot'];
   for (const n of names) assert.equal(typeof api[n], 'function', n);
   assert.equal(Object.keys(api).length, names.length);
 });

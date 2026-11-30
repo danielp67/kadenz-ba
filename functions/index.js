@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
+const { onValueCreated } = require('firebase-functions/v2/database');
 const logger = require('firebase-functions/logger');
 
 admin.initializeApp();
@@ -21,6 +22,7 @@ const rooms = require('./src/handlers/rooms');
 const matchmaking = require('./src/handlers/matchmaking');
 const rounds = require('./src/handlers/rounds');
 const { cleanupRooms } = require('./src/handlers/cleanup');
+const { runBotMatch } = require('./src/game/botWorker');
 const { deleteAccount } = require('./src/handlers/account');
 const quota = require('./src/handlers/quota');
 const { cleanupOnlineQuota } = quota;
@@ -98,5 +100,22 @@ exports.cleanupOnlineQuota = onSchedule(
   async () => {
     const stats = await cleanupOnlineQuota(makeCtx('system'));
     logger.info('Nettoyage onlineQuota terminé', stats);
+  },
+);
+
+// Exécution progressive de John : une instance serveur dédiée est déclenchée
+// à la création d'une room de test avec bot. La fonction s'arrête à la fin de la manche.
+exports.runJohnBot = onValueCreated(
+  {
+    ref: '/rooms/{code}',
+    region: CFG.REGION,
+    timeoutSeconds: 540,
+    memory: '256MiB',
+    retry: false,
+  },
+  async (event) => {
+    const room = event.data.val();
+    if (!room || room.isBotMatch !== true) return;
+    await runBotMatch(makeCtx('system'), event.params.code);
   },
 );

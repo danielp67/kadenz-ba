@@ -7,6 +7,7 @@ const M = require('../src/handlers/matchmaking');
 const { createBotPlan, BOT_UID, BOT_NAME } = require('../src/game/bot');
 const { replay } = require('../src/replay');
 const { resolveRound } = require('../src/handlers/rounds');
+const { runBotMatch } = require('../src/game/botWorker');
 
  test('John : son plan est un journal valide pour le moteur serveur', () => {
   const seed = 123456;
@@ -52,7 +53,7 @@ test('une partie contre John ne modifie aucune progression du joueur', async () 
   const code = 'BOT01';
   await env.db.set(`rooms/${code}`, {
     code, status: 'PLAYING', ranked: false, isBotMatch: true,
-    seed: 123456, startAt: now - 60_000, botFinishAt: now - 1,
+    seed: 123456, startAt: now - 60_000, finishes: { [BOT_UID]: { at: 1000, receivedAt: now - 59_000 } },
     players: {
       human: { name: 'Testeur', joinedAt: now, playerIndex: 0 },
       [BOT_UID]: { name: BOT_NAME, joinedAt: now + 1, playerIndex: 1, isBot: true },
@@ -69,4 +70,37 @@ test('une partie contre John ne modifie aucune progression du joueur', async () 
   assert.equal(after.games, before.games);
   assert.equal(after.wins, before.wins);
   assert.equal(await env.db.get(`users/${BOT_UID}`), null);
+});
+
+
+test('John publie sa progression, attaque et termine réellement la manche', async () => {
+  const env = makeEnv();
+  const now = env.clock.t;
+  const code = 'BOT02';
+  await env.db.set(`rooms/${code}`, {
+    code, status: 'PLAYING', ranked: false, isBotMatch: true,
+    seed: 123456, startAt: now - 30_000,
+    players: {
+      human: { name: 'Testeur', joinedAt: now, playerIndex: 0 },
+      [BOT_UID]: { name: BOT_NAME, joinedAt: now + 1, playerIndex: 1, isBot: true },
+    },
+    botPlan: { timeline: [
+      { at: 1000, remaining: 9, charges: 3, seq: 1 },
+      { at: 9000, remaining: 5, charges: 6, seq: 2 },
+      { at: 18000, remaining: 0, charges: 9, seq: 3 },
+    ] },
+  });
+
+  const result = await runBotMatch(env.ctx('system'), code);
+  const room = await env.db.get(`rooms/${code}`);
+  assert.equal(result.finished, true);
+  assert.equal(result.attacksSent, 3);
+  assert.equal(room.progress[BOT_UID].remaining, 0);
+  assert.equal(room.progress[BOT_UID].seq, 3);
+  assert.equal(Object.keys(room.events).length, 3);
+  assert.equal(room.events.k000001.type, 'ATTACK');
+  assert.equal(room.events.k000001.from, BOT_UID);
+  assert.equal(room.events.k000001.to, 'human');
+  assert.ok(room.finishes[BOT_UID]);
+  assert.equal(room.result.ranking[0].uid, BOT_UID);
 });

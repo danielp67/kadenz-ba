@@ -71,6 +71,8 @@ async function createBotMatchRoom(ctx, human) {
     ranked: false,
     isBotMatch: true,
     botMatch: { type: 'TEST', botUid: BOT_UID, botName: BOT_NAME },
+    // Le worker lit ce plan pour faire progresser John et déclencher ses attaques.
+    botPlan: { timeline: plan.timeline },
     maxPlayers: CFG.MAX_PLAYERS,
     createdAt: now,
     updatedAt: now,

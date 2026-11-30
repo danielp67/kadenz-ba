@@ -141,15 +141,7 @@ async function resolveRound(ctx, code, opts = {}) {
   const ids = Object.keys(room.players || {});
   const humanIds = ids.filter((id) => !room.players[id].isBot);
   const finishes = { ...(room.finishes || {}) };
-  // Le résultat de John est calculé à la création de la room, puis validé à l'heure prévue.
-  if (room.isBotMatch && room.botFinishAt && now >= room.botFinishAt) {
-    for (const id of ids) {
-      if (room.players[id].isBot && !finishes[id]) {
-        finishes[id] = { at: room.botFinishAt - room.startAt, receivedAt: room.botFinishAt };
-        await ctx.db.set(`rooms/${code}/finishes/${id}`, finishes[id]);
-      }
-    }
-  }
+  // John n'est classé premier que si botWorker a réellement exécuté son plan et écrit finishes/{botUid}.
   // Un signalement est un journal d'audit : il ne pénalise que celui qui n'a JAMAIS réussi à prouver sa victoire
   // (une victoire valide, rejouée avec succès, prime sur une tentative refusée plus tôt).
   const flags = {};
