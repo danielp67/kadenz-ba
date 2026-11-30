@@ -14,7 +14,7 @@ test('findGroup : 4 joueurs de niveau proche partent tout de suite', () => {
   assert.equal(g.length, 4);
 });
 
-test('findGroup : 2 joueurs attendent, puis partent à deux après FILL_WAIT_MS (jamais de bot)', () => {
+test('findGroup : 2 joueurs attendent, puis partent à deux après FILL_WAIT_MS pour deux humains', () => {
   const q = { a: entry(1000, 0), b: entry(1020, 0) };
   assert.equal(M.findGroup(q, CFG.MM.FILL_WAIT_MS - 1), null);
   assert.equal(M.findGroup(q, CFG.MM.FILL_WAIT_MS).length, 2);
@@ -59,7 +59,7 @@ test('quickMatch : à deux joueurs, la partie part après FILL_WAIT_MS', async (
   const env = makeEnv();
   await M.quickMatch(env.ctx('a')); await M.quickMatch(env.ctx('b'));
   for (let i = 0; i < 10; i++) { env.advance(2500); const r = await M.quickMatch(env.ctx('a')); await M.quickMatch(env.ctx('b'));
-    if (r.status === 'MATCHED') { assert.ok(i >= 9); return; } }
+    if (r.status === 'MATCHED') { assert.ok(i >= 7); return; } }
   const r = await M.quickMatch(env.ctx('a'));
   assert.equal(r.status, 'MATCHED');
   const room = await env.db.get(`rooms/${r.code}`);

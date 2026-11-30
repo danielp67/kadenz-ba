@@ -139,7 +139,17 @@ async function resolveRound(ctx, code, opts = {}) {
   if (!room || room.status === 'FINISHED') return room ? room.result : null;
 
   const ids = Object.keys(room.players || {});
-  const finishes = room.finishes || {};
+  const humanIds = ids.filter((id) => !room.players[id].isBot);
+  const finishes = { ...(room.finishes || {}) };
+  // Le résultat de John est calculé à la création de la room, puis validé à l'heure prévue.
+  if (room.isBotMatch && room.botFinishAt && now >= room.botFinishAt) {
+    for (const id of ids) {
+      if (room.players[id].isBot && !finishes[id]) {
+        finishes[id] = { at: room.botFinishAt - room.startAt, receivedAt: room.botFinishAt };
+        await ctx.db.set(`rooms/${code}/finishes/${id}`, finishes[id]);
+      }
+    }
+  }
   // Un signalement est un journal d'audit : il ne pénalise que celui qui n'a JAMAIS réussi à prouver sa victoire
   // (une victoire valide, rejouée avec succès, prime sur une tentative refusée plus tôt).
   const flags = {};
@@ -168,13 +178,14 @@ async function resolveRound(ctx, code, opts = {}) {
 
   const season = P.seasonId(now);
   const profiles = {};
-  for (const id of ids) {
+  for (const id of humanIds) {
     const raw = (await ctx.db.get(`users/${id}`)) || P.newProfile(id, room.players[id].name || P.defaultName(id), now);
     profiles[id] = P.applySeason(raw, season);
   }
 
-  const rewardable = ids.filter((id) => !flags[id]).length >= 2;
-  const rated = room.ranked === true && rewardable;
+  // Les parties de test contre John ne modifient aucune progression ni aucun classement.
+  const rewardable = !room.isBotMatch && humanIds.filter((id) => !flags[id]).length >= 2;
+  const rated = !room.isBotMatch && room.ranked === true && rewardable;
   const newRatings = rated
     ? rateRound(order.map((id) => ({ uid: id, rating: profiles[id].rating, rd: profiles[id].rd, vol: profiles[id].vol, rank: rankOf[id] })))
     : null;
@@ -185,11 +196,11 @@ async function resolveRound(ctx, code, opts = {}) {
     const won = i === 0 && !!finishes[id] && !flags[id];
     const reward = rewardable && !flags[id] ? P.rewardsFor({ rank: i, players: ids.length, won }) : { xp: 0, coins: 0 };
     const p = profiles[id];
-    const before = p.rating;
-    const after = newRatings ? newRatings[id] : { rating: p.rating, rd: p.rd, vol: p.vol };
-    const delta = Math.round(after.rating - before);
+    const before = p ? p.rating : 0;
+    const after = p && newRatings ? newRatings[id] : (p ? { rating: p.rating, rd: p.rd, vol: p.vol } : null);
+    const delta = after ? Math.round(after.rating - before) : 0;
 
-    updates[`users/${id}`] = {
+    if (p) updates[`users/${id}`] = {
       ...p,
       xp: p.xp + reward.xp, coins: p.coins + reward.coins,
       rating: after.rating, rd: after.rd, vol: after.vol,
@@ -197,7 +208,7 @@ async function resolveRound(ctx, code, opts = {}) {
       lastGameAt: now,
       ...(rated ? { seasons: { ...(p.seasons || {}), [season]: true } } : {}),
     };
-    if (rated) {
+    if (rated && p) {
       updates[`leaderboard/${season}/${id}`] = {
         name: p.name, rating: Math.round(after.rating), rd: Math.round(after.rd),
         games: (p.games || 0) + 1, wins: (p.wins || 0) + (won ? 1 : 0),
@@ -205,6 +216,7 @@ async function resolveRound(ctx, code, opts = {}) {
     }
     const entry = { uid: id, name: room.players[id].name, remaining: finishes[id] && !flags[id] ? 0 : remainingOf(id), finished: !!finishes[id] && !flags[id], ratingDelta: delta, xp: reward.xp, coins: reward.coins };
     if (entry.finished) entry.finishedAt = finishes[id].at;
+    if (room.players[id].isBot) entry.isBot = true;
     if (flags[id]) entry.flagged = true;
     ranking.push(entry);
   });

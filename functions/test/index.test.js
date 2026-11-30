@@ -36,16 +36,16 @@ Module._load = function (request, ...rest) { return fakes[request] || origLoad.c
 const api = require('../index.js');
 Module._load = origLoad;
 
-test('les 14 fonctions appelables et le ménage planifié sont exportés', () => {
+test('les fonctions appelables et les tâches planifiées sont exportées', () => {
   const names = ['ensureProfile', 'createRoom', 'joinRoom', 'leaveRoom', 'setReady', 'startGame',
-    'quickMatch', 'cancelQuickMatch', 'sendAttack', 'reportFinish', 'finalizeRound', 'deleteAccount', 'cleanup','getOnlineQuota'];
+    'quickMatch', 'cancelQuickMatch', 'sendAttack', 'reportFinish', 'finalizeRound', 'deleteAccount', 'cleanup', 'getOnlineQuota', 'getUpdateInfo', 'cleanupOnlineQuota'];
   for (const n of names) assert.equal(typeof api[n], 'function', n);
   assert.equal(Object.keys(api).length, names.length);
 });
 
 test('toutes les fonctions tournent dans la région européenne choisie', () => {
   for (const [name, fn] of Object.entries(api)) assert.equal(fn.opts.region, 'europe-west1', name);
-  assert.equal(api.cleanup.opts.schedule, 'every 5 minutes');
+  assert.equal(api.cleanup.opts.schedule, 'every 15 minutes');
 });
 
 test('sans connexion : unauthenticated', async () => {

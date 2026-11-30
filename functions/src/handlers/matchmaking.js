@@ -9,6 +9,7 @@ const {
   releaseOnlineGame,
 } = require('./quota');
 const { AppError } = require('../errors');
+const { BOT_UID, BOT_NAME, createBotPlan } = require('../game/bot');
 
 const windowFor = (entry, now) =>
   Math.min(CFG.MM.MAX_WINDOW, CFG.MM.BASE_WINDOW + CFG.MM.GROWTH_PER_SEC * ((now - entry.queuedAt) / 1000));
@@ -54,6 +55,47 @@ async function createMatchRoom(ctx, group) {
   return code;
 }
 
+
+/** Partie de test à deux participants : un humain et John (IA). */
+async function createBotMatchRoom(ctx, human) {
+  const now = ctx.now();
+  const seed = ctx.randomSeed();
+  const botIndex = 1;
+  const plan = createBotPlan(seed, botIndex, ctx.randomInt);
+  const startAt = now + CFG.MATCH_COUNTDOWN_MS;
+  const code = await createRoomWithFreeCode(ctx, (c) => ({
+    code: c,
+    hostUid: human.uid,
+    status: 'PLAYING',
+    visibility: 'PUBLIC',
+    ranked: false,
+    isBotMatch: true,
+    botMatch: { type: 'TEST', botUid: BOT_UID, botName: BOT_NAME },
+    maxPlayers: CFG.MAX_PLAYERS,
+    createdAt: now,
+    updatedAt: now,
+    seed,
+    startAt,
+    rulesVersion: CFG.RULES_VERSION,
+    botFinishAt: startAt + plan.finishDelayMs,
+    botActionCount: plan.actions,
+    players: {
+      [human.uid]: { name: human.name, ready: true, connected: true, joinedAt: now, playerIndex: 0 },
+      [BOT_UID]: { name: BOT_NAME, ready: true, connected: true, isBot: true, joinedAt: now + 1, playerIndex: botIndex },
+    },
+  }));
+
+  try {
+    await reserveOnlineGame(ctx, human.uid, code);
+  } catch (error) {
+    await ctx.db.remove(`rooms/${code}`);
+    throw error;
+  }
+  await ctx.db.set(`matchmaking/matches/${human.uid}`, { code, at: now });
+  await ctx.db.set(`users/${human.uid}/currentRoom`, code);
+  return { code };
+}
+
 /**
  * Appelé toutes les ~2-3 s par le client tant qu'il cherche une partie ("ping" de présence + tentative de match).
  * @returns {{status:'WAITING', waitedMs:number, window:number} | {status:'MATCHED', code:string}}
@@ -79,10 +121,13 @@ async function quickMatch(ctx) {
   await leaveCurrentRoom(ctx, uid, null);
 
   // 2) On entre (ou on reste) dans la file et on tente de former un groupe, de façon atomique
-    let group = null;
-    let searchTimedOut = false;
-    const res = await ctx.db.transaction('matchmaking/queue', (cur) => {
+  let group = null;
+  let searchTimedOut = false;
+  let botMatch = false;
+  const res = await ctx.db.transaction('matchmaking/queue', (cur) => {
     group = null;
+    searchTimedOut = false;
+    botMatch = false;
     const queue = { ...(cur || {}) };
     const prev = queue[uid];
 
@@ -98,12 +143,20 @@ async function quickMatch(ctx) {
     if (found) {
       group = found.map((e) => ({ uid: e.uid, name: e.name, rating: e.rating }));
       for (const e of found) delete queue[e.uid];
+    } else if (CFG.MM.TEST_BOT.ENABLED && Object.keys(queue).length === 1 && queue[uid] && now - queue[uid].queuedAt >= CFG.MM.TEST_BOT.WAIT_MS) {
+      // John n'est ajouté que lorsqu'un seul humain est encore en attente.
+      botMatch = true;
+      delete queue[uid];
     }
     return Object.keys(queue).length ? queue : null;
   });
 
-    if (searchTimedOut) {
+  if (searchTimedOut) {
     return { status: 'TIMEOUT' };
+  }
+  if (botMatch) {
+    const created = await createBotMatchRoom(ctx, { uid, name: profile.name });
+    return { status: 'MATCHED', code: created.code, botMatch: true };
   }
   if (group) {
     const code = await createMatchRoom(ctx, group);
@@ -144,4 +197,4 @@ async function cancelQuickMatch(ctx) {
   return { ok: true };
 }
 
-module.exports = { quickMatch, cancelQuickMatch, findGroup, windowFor };
+module.exports = { quickMatch, cancelQuickMatch, findGroup, windowFor, createBotMatchRoom };

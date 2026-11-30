@@ -38,6 +38,7 @@ module.exports = Object.freeze({
     MAX_GROUP: 4,
     ASSIGN_TTL_MS: 30_000,
     SEARCH_TIMEOUT_MS: 90_000,
+    TEST_BOT: Object.freeze({ ENABLED: true, WAIT_MS: 30_000 }),
   }),
 
   // Classement Glicko-2
